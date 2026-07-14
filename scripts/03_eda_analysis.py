@@ -1,13 +1,4 @@
-"""
-探索性数据分析（EDA）模块 —— 加入统计检验
-功能：
-  1. 描述性统计（均值、中位数、分位数）
-  2. 假设检验：ANOVA 检验不同时长区间的播放量差异是否显著
-  3. 置信区间：用 bootstrap 计算均值的 95% 置信区间
-  4. 效应量：Cohen's d 衡量差异的实际意义
-  5. 分层分析：控制分区变量后重新分析发布时间（解决混淆变量问题）
-  6. 实验组 vs 对照组对比（验证幸存者偏差的影响）
-"""
+"""探索性数据分析（EDA）模块 —— 加入统计检验"""
 import pandas as pd
 import numpy as np
 import os
@@ -17,10 +8,6 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, 'data')
 
 def bootstrap_ci(data, n_bootstrap=1000, ci=95):
-    """用 Bootstrap 方法计算均值的置信区间
-    Bootstrap：有放回地从原数据中重复采样，计算每次的均值，
-    取这些均值的分位数作为置信区间。无需假设数据分布。
-    """
     means = []
     data = np.array(data)
     n = len(data)
@@ -32,11 +19,6 @@ def bootstrap_ci(data, n_bootstrap=1000, ci=95):
     return lower, upper
 
 def cohens_d(group1, group2):
-    """计算 Cohen's d 效应量
-    衡量两组均值差异相对于标准差的大小。
-    解读：|d|<0.2 小效应，0.2-0.5 中效应，0.5-0.8 大效应，>0.8 极大效应
-    即使 p 值显著，效应量小也说明实际意义有限。
-    """
     n1, n2 = len(group1), len(group2)
     var1, var2 = np.var(group1, ddof=1), np.var(group2, ddof=1)
     pooled_std = np.sqrt(((n1 - 1) * var1 + (n2 - 1) * var2) / (n1 + n2 - 2))
@@ -45,7 +27,6 @@ def cohens_d(group1, group2):
     return (np.mean(group1) - np.mean(group2)) / pooled_std
 
 def descriptive_stats(df):
-    """描述性统计"""
     print("=" * 60)
     print("1. 描述性统计")
     print("=" * 60)
@@ -58,11 +39,6 @@ def descriptive_stats(df):
     print(f"平均时长: {df['duration_min'].mean():.1f}分钟")
 
 def anova_duration_test(df):
-    """ANOVA 检验：不同时长区间的播放量差异是否显著
-    H0（原假设）：所有时长区间的播放量均值相等
-    H1（备择假设）：至少有一个区间的均值不同
-    若 p < 0.05，拒绝 H0，认为差异显著。
-    """
     print("\n" + "=" * 60)
     print("2. ANOVA检验：不同时长区间的播放量差异")
     print("=" * 60)
@@ -71,13 +47,11 @@ def anova_duration_test(df):
     print("\n各时长区间统计:")
     print(duration_view)
 
-    # 为每个时长区间准备数据
     groups = []
     for interval in df['duration_interval'].dropna().unique():
         group_data = df[df['duration_interval'] == interval]['view']
         groups.append(group_data)
 
-    # 执行 ANOVA
     f_stat, p_value = stats.f_oneway(*groups)
     print(f"\nF统计量: {f_stat:.4f}")
     print(f"p值: {p_value:.4f}")
@@ -87,16 +61,14 @@ def anova_duration_test(df):
     else:
         print("结论: p >= 0.05，不能拒绝原假设，差异可能由随机因素导致。")
 
-    # 置信区间
     print("\n各时长区间播放量均值的95%置信区间:")
     for interval in df['duration_interval'].dropna().unique():
         group_data = df[df['duration_interval'] == interval]['view']
-        if len(group_data) >= 5:  # 样本太少置信区间没意义
+        if len(group_data) >= 5:
             lower, upper = bootstrap_ci(group_data)
             print(f"  {interval}: {group_data.mean():,.0f} [{lower:,.0f}, {upper:,.0f}] (n={len(group_data)})")
 
 def duration_effect_size(df):
-    """效应量分析：最佳时长 vs 其他时长"""
     print("\n" + "=" * 60)
     print("3. 效应量分析（Cohen's d）")
     print("=" * 60)
@@ -122,22 +94,15 @@ def duration_effect_size(df):
     print(f"效应解读: {effect}")
 
 def stratified_publish_hour(df):
-    """分层分析：控制分区变量后分析发布时间
-    解决"最佳发布时间1:00"的混淆变量问题。
-    做法：在每个分区内单独看发布时间与播放量的关系，
-    排除"游戏区喜欢深夜发且本身流量高"的混淆。
-    """
     print("\n" + "=" * 60)
     print("4. 分层分析：控制分区后的发布时间效应")
     print("=" * 60)
 
-    # 整体最优发布时间（未控制分区）
     hour_view_overall = df.groupby('publish_hour')['view'].mean()
     best_hour_overall = hour_view_overall.idxmax()
     print(f"整体最佳发布时间(未控制分区): {best_hour_overall}:00")
     print(f"  均值播放量: {hour_view_overall.max():,.0f}")
 
-    # 分层：每个分区的最佳发布时间
     print("\n各分区内部最佳发布时间:")
     top_categories = df['tname'].value_counts().head(5).index
     for cat in top_categories:
@@ -153,7 +118,6 @@ def stratified_publish_hour(df):
     print("很可能是混淆变量（分区）导致的伪相关，而非发布时间本身的因果效应。")
 
 def hot_vs_normal_comparison(df):
-    """实验组 vs 对照组对比（验证幸存者偏差的影响）"""
     print("\n" + "=" * 60)
     print("5. 实验组 vs 对照组对比（幸存者偏差验证）")
     print("=" * 60)
@@ -176,7 +140,6 @@ def hot_vs_normal_comparison(df):
     print(f"  播放量均值: {normal['view'].mean():,.0f}")
     print(f"  互动率均值: {normal['interaction_rate'].mean():.4f}")
 
-    # t检验
     t_stat, p_value = stats.ttest_ind(hot['view'], normal['view'], equal_var=False)
     print(f"\nt检验: t={t_stat:.4f}, p={p_value:.4f}")
     if p_value < 0.05:
@@ -185,7 +148,6 @@ def hot_vs_normal_comparison(df):
         print("结论: 差异不显著。")
 
 def correlation_analysis(df):
-    """相关性分析"""
     print("\n" + "=" * 60)
     print("6. 互动指标相关性分析")
     print("=" * 60)
@@ -194,7 +156,6 @@ def correlation_analysis(df):
     print("与播放量的相关系数:")
     print(corr['view'].sort_values(ascending=False))
 
-    # 计算 R²（决定系数 = 相关系数的平方）
     print("\n各指标对播放量的解释力 (R²):")
     for col in ['danmaku', 'reply', 'favorite', 'coin', 'like']:
         r = corr['view'][col]

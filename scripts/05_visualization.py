@@ -1,3 +1,4 @@
+"""可视化模块"""
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -6,13 +7,11 @@ import os
 plt.rcParams['font.sans-serif'] = ['Microsoft YaHei', 'SimHei']
 plt.rcParams['axes.unicode_minus'] = False
 
-# 使用绝对路径，避免不同运行方式导致路径找不到
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, 'data')
 OUTPUT_DIR = os.path.join(BASE_DIR, 'output')
 
 def main():
-    # 读取数据
     data_file = os.path.join(DATA_DIR, 'bilibili_hot_videos_clean.csv')
     df = pd.read_csv(data_file, encoding="utf-8-sig")
     os.makedirs(OUTPUT_DIR, exist_ok=True)
