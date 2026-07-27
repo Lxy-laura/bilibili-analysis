@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>电商用户行为分析 Dashboard</title>
+<link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.0/css/bootstrap.min.css" rel="stylesheet">
+<script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.4.3/echarts.min.js"></script>
+<link href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+<style>
+body{background:#f0f2f5;font-family:"Microsoft YaHei",sans-serif}
+.navbar{background:linear-gradient(135deg,#1a1a2e,#0f3460);box-shadow:0 2px 12px rgba(0,0,0,0.15)}
+.navbar-brand{font-weight:700;font-size:1.3rem;color:#fff!important}
+.stat-card{border-radius:12px;border:none;box-shadow:0 2px 8px rgba(0,0,0,0.06);transition:transform .2s}
+.stat-card:hover{transform:translateY(-3px);box-shadow:0 6px 20px rgba(0,0,0,0.1)}
+.stat-value{font-size:1.8rem;font-weight:700;margin:0;line-height:1.2}
+.stat-label{font-size:0.85rem;color:#6c757d;margin-top:0.3rem}
+.chart-card{border-radius:12px;border:none;box-shadow:0 2px 8px rgba(0,0,0,0.06);margin-bottom:1.5rem}
+.chart-card .card-header{background:transparent;border-bottom:1px solid #eee;font-weight:600;padding:0.8rem 1.2rem}
+.chart-container{width:100%;height:350px}
+.chart-container-sm{width:100%;height:300px}
+.loading-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(255,255,255,0.85);display:flex;align-items:center;justify-content:center;z-index:9999;flex-direction:column}
+.status-dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:6px}
+.status-dot.online{background:#22c55e};.status-dot.offline{background:#ef4444}
+@media(max-width:768px){.stat-value{font-size:1.4rem}.chart-container{height:280px}}
+</style>
+</head>
+<body>
+<div class="loading-overlay" id="loadingOverlay">
+<div class="spinner-border text-primary" role="status"></div>
+<p>正在加载数据...</p></div>
+<nav class="navbar navbar-expand-lg navbar-dark mb-4"><div class="container">
+<a class="navbar-brand" href="#"><i class="fas fa-chart-line me-2"></i>电商用户行为分析</a>
+<span class="badge bg-light text-dark" id="statusBadge"><span class="status-dot offline"></span>连接中...</span>
+</div></nav>
+<div class="container pb-4">
+<div class="row g-3 mb-4" id="statsRow">
+<div class="col-6 col-md-3"><div class="stat-card card"><div class="card-body position-relative"><div class="stat-value" id="statRecords">-</div><div class="stat-label"><i class="fas fa-database me-1"></i>总行为数</div></div></div></div>
+<div class="col-6 col-md-3"><div class="stat-card card"><div class="card-body position-relative"><div class="stat-value" id="statUsers">-</div><div class="stat-label"><i class="fas fa-users me-1"></i>用户数</div></div></div></div>
+<div class="col-6 col-md-3"><div class="stat-card card"><div class="card-body position-relative"><div class="stat-value" id="statBuys">-</div><div class="stat-label"><i class="fas fa-shopping-cart me-1"></i>购买数</div></div></div></div>
+<div class="col-6 col-md-3"><div class="stat-card card"><div class="card-body position-relative"><div class="stat-value" id="statRate">-</div><div class="stat-label"><i class="fas fa-percent me-1"></i>购买转化率</div></div></div></div>
+</div>
+<div class="row g-3"><div class="col-md-5"><div class="chart-card card"><div class="card-header"><i class="fas fa-filter me-2 text-primary"></i>行为漏斗分析</div><div class="card-body"><div id="chartFunnel" class="chart-container-sm"></div></div></div></div>
+<div class="col-md-7"><div class="chart-card card"><div class="card-header"><i class="fas fa-chart-line me-2 text-success"></i>每日行为趋势</div><div class="card-body"><div id="chartDaily" class="chart-container"></div></div></div></div></div>
+<div class="row g-3"><div class="col-md-6"><div class="chart-card card"><div class="card-header"><i class="fas fa-clock me-2 text-warning"></i>每小时行为趋势</div><div class="card-body"><div id="chartHourly" class="chart-container"></div></div></div></div>
+<div class="col-md-6"><div class="chart-card card"><div class="card-header"><i class="fas fa-calendar me-2 text-info"></i>星期分布</div><div class="card-body"><div id="chartWeekday" class="chart-container"></div></div></div></div></div>
+<div class="row g-3"><div class="col-md-6"><div class="chart-card card"><div class="card-header"><i class="fas fa-tags me-2 text-danger"></i>商品类别 TOP20</div><div class="card-body"><div id="chartCategory" class="chart-container"></div></div></div></div>
+<div class="col-md-6"><div class="chart-card card"><div class="card-header"><i class="fas fa-users me-2 text-secondary"></i>用户分层</div><div class="card-body"><div id="chartSegments" class="chart-container-sm"></div></div></div></div></div>
+</div>
+<script>
+const API="http://localhost:8003/api"
+async function get(url){const r=await fetch(url);if(!r.ok)throw Error(r.status);return r.json()}
+function fmt(n){return Number(n).toLocaleString()}
+function renderPie(domId,data,nameKey,valKey,title){
+  const dom=document.getElementById(domId);if(!dom)return
+  const chart=echarts.init(dom)
+  const colors=["#0f3460","#e94560","#22c55e","#f59e0b","#6366f1"]
+  chart.setOption({
+    tooltip:{trigger:"item",formatter:"{b}: {c} ({d}%)"},textStyle:{fontFamily:"Microsoft YaHei"},
+    series:[{type:"pie",radius:["40%","70%"],data:data.map((d,i)=>({name:d[nameKey],value:d[valKey],itemStyle:{color:colors[i%colors.length]}})),label:{show:true,formatter:"{b}\n{d}%",fontSize:11}}]
+  });window.addEventListener("resize",()=>chart.resize())
+}
+function renderBar(domId,data,xKey,yKey,title,horizontal){
+  const dom=document.getElementById(domId);if(!dom)return
+  const chart=echarts.init(dom)
+  const labels=data.map(d=>d[xKey]);const values=data.map(d=>d[yKey])
+  chart.setOption({
+    tooltip:{trigger:"axis",axisPointer:{type:"shadow"}},textStyle:{fontFamily:"Microsoft YaHei"},
+    grid:{left:"3%",right:"4%",bottom:"3%",containLabel:true},
+    xAxis:horizontal?{type:"value"}:{type:"category",data:labels,axisLabel:{rotate:30}},
+    yAxis:horizontal?{type:"category",data:labels}:{type:"value"},
+    series:[{data:horizontal?values.reverse():values,type:"bar",itemStyle:{color:"#0f3460",borderRadius:[4,4,0,0]}}]
+  });window.addEventListener("resize",()=>chart.resize())
+}
+function renderLine(domId,data,xKey,yKey,title,color){
+  const dom=document.getElementById(domId);if(!dom)return
+  const chart=echarts.init(dom)
+  chart.setOption({
+    tooltip:{trigger:"axis"},textStyle:{fontFamily:"Microsoft YaHei"},
+    grid:{left:"3%",right:"4%",bottom:"3%",containLabel:true},
+    xAxis:{type:"category",data:data.map(d=>d[xKey]),axisLabel:{rotate:45}},
+    yAxis:{type:"value"},
+    series:[{data:data.map(d=>d[yKey]),type:"line",smooth:true,lineStyle:{width:3,color:color||"#0f3460"},areaStyle:{color:(color||"#0f3460")+"33"},symbol:"circle",symbolSize:6}]
+  });window.addEventListener("resize",()=>chart.resize())
+}
+async function loadDashboard(){
+  try{
+    const [ov,funnel,daily,hourly,cat,seg,wd]=await Promise.all([
+      get(API+"/overview"),get(API+"/funnel"),get(API+"/daily-trend"),
+      get(API+"/hourly"),get(API+"/categories"),get(API+"/user-segments"),get(API+"/weekday")
+    ])
+    document.getElementById("statRecords").textContent=fmt(ov.total_records)
+    document.getElementById("statUsers").textContent=fmt(ov.total_users)
+    document.getElementById("statBuys").textContent=fmt(ov.total_purchases)
+    const rate=ov.total_records>0?(ov.total_purchases/ov.total_records*100).toFixed(2)+"%":"0%"
+    document.getElementById("statRate").textContent=rate
+    document.getElementById("statusBadge").innerHTML="<span class=\"status-dot online\"></span>已连接"
+    renderBar("chartFunnel",funnel,"behavior","count","行为漏斗")
+    renderLine("chartDaily",daily,"date_str","total_actions","每日趋势")
+    renderLine("chartHourly",hourly,"hour","actions","每小时趋势","#e94560")
+    renderBar("chartWeekday",wd,"weekday_name","actions","星期分布")
+    renderBar("chartCategory",cat,"category_id","pv_count","商品类别","h")
+    const segCount=[];const sMap={}
+    seg.forEach(u=>{if(!sMap[u.segment])sMap[u.segment]=0;sMap[u.segment]++})
+    Object.keys(sMap).forEach(k=>segCount.push({segment:k,count:sMap[k]}))
+    renderPie("chartSegments",segCount,"segment","count","用户分层")
+  }catch(err){
+    console.error("Error:",err)
+    document.getElementById("statusBadge").innerHTML="<span class=\"status-dot offline\"></span>连接失败"
+    document.querySelectorAll(".chart-container,.chart-container-sm").forEach(e=>{e.innerHTML="<div class=\"text-center text-muted p-5\"><i class=\"fas fa-exclamation-triangle fa-2x mb-2\"></i><br>数据加载失败，请检查后端服务</div>"})
+  }finally{document.getElementById("loadingOverlay").style.display="none"}
+}
+
+// Set global ECharts font for Chinese support
+echarts.registerTheme('default-font', {
+    textStyle: { fontFamily: 'Microsoft YaHei,SimHei,sans-serif' }
+});
+// Override default to use Chinese font
+var origInit = echarts.init;
+echarts.init = function(dom, theme, opts) {
+    return origInit.call(this, dom, theme || 'default-font', opts);
+};
+document.addEventListener("DOMContentLoaded",loadDashboard)
+</script>
+</body></html>
